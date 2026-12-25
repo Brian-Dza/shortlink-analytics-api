@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 
 from pydantic import ValidationError
 from redis.asyncio import Redis
@@ -101,3 +102,88 @@ async def cache_delete_link(client: Redis | None, short_code: str) -> None:
         await client.delete(key)
     except (RedisError, OSError, TimeoutError) as exc:
         logger.warning("Redis cache DELETE failed for %s: %s", key, type(exc).__name__)
+
+
+class InMemoryRevocationStore:
+    """Bounded per-process fallback store for revoked JWT identifiers (jti)."""
+
+    def __init__(self, *, max_keys: int = 10_000) -> None:
+        self._max_keys = max_keys
+        self._revoked: dict[str, float] = {}
+
+    def _evict_expired(self, now: float) -> None:
+        expired = [jti for jti, expires_at in self._revoked.items() if now >= expires_at]
+        for jti in expired:
+            del self._revoked[jti]
+
+    def revoke(self, jti: str, ttl_seconds: int) -> None:
+        """Record a revoked jti until ttl_seconds elapses."""
+        if ttl_seconds <= 0:
+            return
+        now = time.monotonic()
+        if len(self._revoked) >= self._max_keys:
+            self._evict_expired(now)
+        if len(self._revoked) >= self._max_keys:
+            oldest_key = min(self._revoked, key=lambda k: self._revoked[k])
+            del self._revoked[oldest_key]
+        self._revoked[jti] = now + ttl_seconds
+
+    def is_revoked(self, jti: str) -> bool:
+        """Return True when jti is present and unexpired."""
+        expires_at = self._revoked.get(jti)
+        if expires_at is None:
+            return False
+        if time.monotonic() >= expires_at:
+            del self._revoked[jti]
+            return False
+        return True
+
+
+def revoked_jti_key(jti: str) -> str:
+    """Return the canonical Redis key for a revoked JWT identifier."""
+    return f"revoked_jti:{jti}"
+
+
+async def revoke_token_jti(
+    client: Redis | None,
+    jti: str,
+    ttl_seconds: int,
+    *,
+    fallback_store: InMemoryRevocationStore | None = None,
+) -> None:
+    """Revoke a JWT identifier in Redis and in the local fallback store."""
+    if not jti or ttl_seconds <= 0:
+        return
+    if fallback_store is not None:
+        fallback_store.revoke(jti, ttl_seconds)
+    if client is None:
+        return
+
+    key = revoked_jti_key(jti)
+    try:
+        await client.set(key, "1", ex=ttl_seconds)
+    except (RedisError, OSError, TimeoutError) as exc:
+        logger.warning("Redis JWT revoke SET failed for %s: %s", key, type(exc).__name__)
+
+
+async def is_token_jti_revoked(
+    client: Redis | None,
+    jti: str,
+    *,
+    fallback_store: InMemoryRevocationStore | None = None,
+) -> bool:
+    """Return True if a JWT identifier has been revoked in Redis or fallback store."""
+    if not jti:
+        return False
+    if fallback_store is not None and fallback_store.is_revoked(jti):
+        return True
+    if client is None:
+        return False
+
+    key = revoked_jti_key(jti)
+    try:
+        value = await client.get(key)
+        return value is not None
+    except (RedisError, OSError, TimeoutError) as exc:
+        logger.warning("Redis JWT revoke GET failed for %s: %s", key, type(exc).__name__)
+        return False

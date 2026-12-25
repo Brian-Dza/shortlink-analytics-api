@@ -1,60 +1,59 @@
 <!DOCTYPE html>
-<html lang="es" data-theme="dark">
+<html lang="es" data-theme="light" data-docs="true">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>shortlink-analytics · Panel de Control</title>
-  <meta name="description" content="Panel técnico para acortamiento de URLs, redirecciones HTTP 307 en Redis Cache-Aside y analíticas asíncronas.">
+  <title>shortlink-analytics · Enlaces cortos y telemetría Cloud Line</title>
+  <meta name="description" content="Plataforma web conectada a shortlink-analytics-api para acortar URLs, gestionar alias con redirección HTTP 307 y consultar analíticas de clics con seguridad HttpOnly y CSRF.">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <script>
-    (function () {
-      try {
-        var saved = localStorage.getItem("shortlink_theme");
-        var preferred = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-        var theme = saved === "light" || saved === "dark" ? saved : preferred;
-        document.documentElement.setAttribute("data-theme", theme);
-      } catch (_err) {
-        document.documentElement.setAttribute("data-theme", "dark");
-      }
-    })();
-  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+  <script src="/static/js/theme-init.js"></script>
   <link rel="stylesheet" href="/static/css/styles.css">
   <script type="module" src="/static/js/app.js"></script>
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Saltar al contenido principal</a>
+
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand-group">
         <a href="/" class="brand" aria-label="Inicio de shortlink-analytics">
-          <span class="brand-mark" aria-hidden="true"></span>
+          <svg class="brand-logo" width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.5"/>
+            <path d="M13.1 18.9L18.9 13.1" stroke="var(--sky)" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M17.2 10.6L19.1 8.7C20.6 7.2 23 7.2 24.5 8.7C26 10.2 26 12.6 24.5 14.1L22.1 16.5C20.6 18 18.2 18 16.7 16.5" stroke="var(--sky)" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M14.8 21.4L12.9 23.3C11.4 24.8 9 24.8 7.5 23.3C6 21.8 6 19.4 7.5 17.9L9.9 15.5C11.4 14 13.8 14 15.3 15.5" stroke="var(--ink)" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
           <span class="brand-name">shortlink-analytics</span>
         </a>
         <span class="badge badge-muted mono">v1</span>
       </div>
 
-      <div class="topbar-actions">
+      <nav class="topbar-actions" aria-label="Navegación principal">
         <button
           type="button"
           id="health-btn"
           class="health-pill"
-          title="Refrescar estado de PostgreSQL y Redis"
+          title="Comprobar estado en vivo de PostgreSQL y Redis"
           aria-live="polite"
         >
           <span id="health-dot" class="status-dot status-dot-muted" aria-hidden="true"></span>
-          <span id="health-label">Verificando...</span>
+          <span id="health-label">Verificando API...</span>
         </button>
 
-        <a href="/docs" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">
-          Swagger API
+        <a href="/docs" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" id="nav-docs-link" data-docs-link>
+          API Docs
         </a>
 
         <button
           type="button"
           id="theme-toggle"
           class="btn btn-ghost btn-sm"
-          aria-label="Cambiar entre modo oscuro y claro"
+          aria-label="Cambiar entre tema claro y oscuro"
         >
-          Tema: Oscuro
+          Claro
         </button>
 
         <div id="auth-guest-actions" class="auth-actions">
@@ -72,22 +71,30 @@
             Salir
           </button>
         </div>
-      </div>
+      </nav>
     </div>
   </header>
 
-  <main class="container main-content">
-    <section class="card" aria-labelledby="shortener-heading">
-      <div class="card-header">
+  <main id="main-content" class="container main-content">
+    <section class="hero-block" aria-labelledby="hero-heading">
+      <div class="hero-copy">
+        <h1 id="hero-heading" class="hero-title">Acorta, gestiona y mide tus enlaces</h1>
+        <p class="hero-subtitle">
+          Redirecciones <code>HTTP 307</code> respaldadas por Redis Cache-Aside, telemetría sin bloqueo y sesiones protegidas con cookies <code>HttpOnly</code> + CSRF.
+        </p>
+      </div>
+      <div class="hero-meta">
+        <span id="rate-limit-tier" class="badge badge-sky mono">Anónimo · 10 req/min</span>
+      </div>
+    </section>
+
+    <section class="surface-panel" aria-labelledby="shortener-heading">
+      <div class="panel-header">
         <div>
-          <h1 id="shortener-heading" class="card-title">Acortador de URLs</h1>
-          <p class="card-subtitle">
-            Redirección temporal <code>HTTP 307</code> con Redis Cache-Aside y telemetría sin bloqueo.
-          </p>
+          <h2 id="shortener-heading" class="panel-title">Nuevo enlace corto</h2>
+          <p class="panel-subtitle">Pega una URL pública <code>http://</code> o <code>https://</code> y opcionalmente define alias y fecha de expiración.</p>
         </div>
-        <span id="rate-limit-tier" class="badge badge-accent mono">
-          Anónimo · 10 req/min
-        </span>
+        <span class="alias-preview mono" id="alias-preview-pill" hidden></span>
       </div>
 
       <div id="rate-limit-banner" class="alert alert-warn" role="status" aria-live="polite" hidden>
@@ -106,7 +113,9 @@
               maxlength="2048"
               placeholder="https://fastapi.tiangolo.com/tutorial/"
               autocomplete="off"
+              inputmode="url"
             >
+            <span id="url-inline-hint" class="field-hint">Solo se permiten esquemas <code>http://</code> y <code>https://</code> hacia hosts públicos.</span>
           </div>
 
           <div class="field">
@@ -121,6 +130,7 @@
               placeholder="mi-enlace"
               autocomplete="off"
             >
+            <span id="alias-inline-hint" class="field-hint">Letras, números, guion y guion bajo.</span>
           </div>
 
           <div class="field">
@@ -130,6 +140,13 @@
               name="expires_at"
               type="datetime-local"
             >
+            <div class="preset-row" role="group" aria-label="Atajos de expiración">
+              <button type="button" class="preset-chip" data-expiry-preset="1">+1 h</button>
+              <button type="button" class="preset-chip" data-expiry-preset="24">+24 h</button>
+              <button type="button" class="preset-chip" data-expiry-preset="168">+7 d</button>
+              <button type="button" class="preset-chip" data-expiry-preset="720">+30 d</button>
+              <button type="button" class="preset-chip" data-expiry-preset="clear">Sin límite</button>
+            </div>
           </div>
         </div>
 
@@ -137,7 +154,7 @@
 
         <div class="form-footer">
           <p class="field-note">
-            Solo se permiten esquemas <code>http://</code> y <code>https://</code>.
+            Los códigos generados automáticamente usan Base62 criptográfico (7 caracteres).
           </p>
           <button type="submit" id="shorten-submit-btn" class="btn btn-primary">
             Acortar enlace
@@ -147,7 +164,7 @@
 
       <div id="shorten-result" class="result-strip" aria-live="polite" hidden>
         <div class="result-info">
-          <span class="result-label">Enlace generado</span>
+          <span class="result-label">Enlace generado listo para compartir</span>
           <a id="result-short-url" href="#" target="_blank" rel="noopener noreferrer" class="result-url mono"></a>
         </div>
         <div class="result-actions">
@@ -164,19 +181,44 @@
       </div>
     </section>
 
-    <section class="card" aria-labelledby="links-heading">
-      <div class="card-header">
-        <div class="card-title-row">
-          <h2 id="links-heading" class="card-title">Mis enlaces</h2>
+    <section id="guest-history-section" class="surface-panel" aria-labelledby="guest-history-heading" hidden>
+      <div class="panel-header">
+        <div>
+          <h2 id="guest-history-heading" class="panel-title">Creados en esta sesión</h2>
+          <p class="panel-subtitle">Historial temporal del navegador (sin credenciales) para acceder rápido a tus enlaces de invitado.</p>
+        </div>
+        <button type="button" id="clear-guest-history-btn" class="btn btn-ghost btn-sm">
+          Limpiar historial
+        </button>
+      </div>
+      <div id="guest-history-list" class="guest-history-list"></div>
+    </section>
+
+    <section class="surface-panel" aria-labelledby="links-heading">
+      <div class="panel-header">
+        <div class="title-row">
+          <h2 id="links-heading" class="panel-title">Mis enlaces</h2>
           <span id="links-total-badge" class="badge badge-muted mono">0</span>
         </div>
 
         <div id="links-toolbar" class="toolbar" hidden>
-          <div class="segmented" role="group" aria-label="Filtrar enlaces por estado">
-            <button type="button" class="seg-btn is-active" data-filter="all">Todos</button>
-            <button type="button" class="seg-btn" data-filter="active">Activos</button>
-            <button type="button" class="seg-btn" data-filter="inactive">Inactivos</button>
+          <div class="search-wrap">
+            <label for="links-search-input" class="sr-only">Buscar enlace por código o URL</label>
+            <input
+              id="links-search-input"
+              type="search"
+              class="search-input"
+              placeholder="Buscar código o destino..."
+              autocomplete="off"
+            >
           </div>
+
+          <div class="segmented" role="group" aria-label="Filtrar enlaces por estado">
+            <button type="button" class="seg-btn is-active" data-filter="all" aria-pressed="true">Todos</button>
+            <button type="button" class="seg-btn" data-filter="active" aria-pressed="false">Activos</button>
+            <button type="button" class="seg-btn" data-filter="inactive" aria-pressed="false">Inactivos</button>
+          </div>
+
           <button type="button" id="refresh-links-btn" class="btn btn-ghost btn-sm">
             Actualizar
           </button>
@@ -186,7 +228,7 @@
       <div id="links-guest-state" class="empty-state">
         <p class="empty-title">Modo invitado activo</p>
         <p class="empty-desc">
-          Puedes acortar enlaces de forma anónima (10 req/min). Inicia sesión o crea una cuenta para gestionar tus enlaces, editar destinos e inspeccionar analíticas en tiempo real.
+          Puedes acortar enlaces de forma anónima (10 req/min). Inicia sesión o crea una cuenta para gestionar tus enlaces, pausar redirecciones, editar destinos e inspeccionar analíticas agregadas.
         </p>
         <div class="empty-actions">
           <button type="button" id="guest-login-btn" class="btn btn-primary btn-sm">
@@ -199,13 +241,34 @@
       </div>
 
       <div id="links-auth-state" hidden>
-        <div id="links-loading" class="empty-state" hidden>
-          <p class="empty-desc">Cargando enlaces...</p>
+        <div id="summary-strip" class="summary-strip" aria-label="Resumen de enlaces en esta vista">
+          <div class="summary-cell">
+            <span class="summary-label">Total cuenta</span>
+            <strong id="summary-total" class="summary-value mono">0</strong>
+          </div>
+          <div class="summary-cell">
+            <span class="summary-label">Activos (página)</span>
+            <strong id="summary-active" class="summary-value mono">0</strong>
+          </div>
+          <div class="summary-cell">
+            <span class="summary-label">Pausados / expirados</span>
+            <strong id="summary-inactive" class="summary-value mono">0</strong>
+          </div>
+          <div class="summary-cell">
+            <span class="summary-label">Sesión segura</span>
+            <strong class="summary-value summary-value-sm">HttpOnly + CSRF</strong>
+          </div>
+        </div>
+
+        <div id="links-loading" class="skeleton-stack" aria-busy="true" aria-label="Cargando enlaces" hidden>
+          <div class="skeleton-row"></div>
+          <div class="skeleton-row"></div>
+          <div class="skeleton-row"></div>
         </div>
 
         <div id="links-empty-state" class="empty-state" hidden>
-          <p class="empty-title">No hay enlaces en esta vista</p>
-          <p class="empty-desc">Crea un enlace arriba o cambia el filtro de estado.</p>
+          <p class="empty-title" id="links-empty-title">No hay enlaces en esta vista</p>
+          <p class="empty-desc" id="links-empty-desc">Crea un enlace arriba o cambia el filtro de estado o búsqueda.</p>
         </div>
 
         <div id="links-table-wrap" class="table-wrap" hidden>
@@ -232,13 +295,39 @@
         </div>
       </div>
     </section>
+
+    <footer class="status-footer" aria-label="Estado de conexión y referencias de la API">
+      <div class="status-footer-items">
+        <div class="status-footer-item">
+          <span class="status-footer-key">PostgreSQL</span>
+          <span id="footer-pg-status" class="status-footer-val mono">—</span>
+        </div>
+        <div class="status-footer-item">
+          <span class="status-footer-key">Redis</span>
+          <span id="footer-redis-status" class="status-footer-val mono">—</span>
+        </div>
+        <div class="status-footer-item">
+          <span class="status-footer-key">Latencia /health</span>
+          <span id="footer-latency" class="status-footer-val mono">—</span>
+        </div>
+        <div class="status-footer-item">
+          <span class="status-footer-key">Autenticación</span>
+          <span class="status-footer-val">HttpOnly Cookie + CSRF</span>
+        </div>
+      </div>
+      <div class="status-footer-links">
+        <a href="/health" target="_blank" rel="noopener noreferrer" class="mono">/health</a>
+        <a href="/docs" target="_blank" rel="noopener noreferrer" class="mono" data-docs-link>/docs</a>
+        <a href="/redoc" target="_blank" rel="noopener noreferrer" class="mono" data-docs-link>/redoc</a>
+      </div>
+    </footer>
   </main>
 
   <dialog id="auth-dialog" class="modal" aria-labelledby="auth-dialog-title">
     <div class="modal-panel">
       <div class="modal-header">
         <h2 id="auth-dialog-title" class="modal-title">Acceso a tu cuenta</h2>
-        <button type="button" class="btn-icon" data-close-dialog="auth-dialog" aria-label="Cerrar">
+        <button type="button" class="btn-icon" data-close-dialog="auth-dialog" aria-label="Cerrar diálogo de acceso">
           ✕
         </button>
       </div>
@@ -250,6 +339,7 @@
           class="tab-btn is-active"
           role="tab"
           aria-selected="true"
+          aria-controls="auth-form"
           data-auth-mode="login"
         >
           Iniciar sesión
@@ -260,13 +350,15 @@
           class="tab-btn"
           role="tab"
           aria-selected="false"
+          aria-controls="auth-form"
           data-auth-mode="register"
+          tabindex="-1"
         >
           Crear cuenta
         </button>
       </div>
 
-      <form id="auth-form" class="modal-form" novalidate>
+      <form id="auth-form" class="modal-form" role="tabpanel" aria-labelledby="auth-tab-login" novalidate>
         <div class="field">
           <label for="auth-email-input">Correo electrónico</label>
           <input
@@ -281,17 +373,35 @@
 
         <div class="field">
           <label for="auth-password-input">Contraseña</label>
-          <input
-            id="auth-password-input"
-            name="password"
-            type="password"
-            required
-            minlength="8"
-            maxlength="128"
-            autocomplete="current-password"
-            placeholder="Mínimo 8 caracteres"
-          >
+          <div class="password-wrap">
+            <input
+              id="auth-password-input"
+              name="password"
+              type="password"
+              required
+              minlength="8"
+              maxlength="128"
+              autocomplete="current-password"
+              placeholder="Ingresa tu contraseña"
+            >
+            <button
+              type="button"
+              id="toggle-password-btn"
+              class="btn btn-ghost btn-sm password-toggle"
+              aria-label="Mostrar contraseña"
+              aria-pressed="false"
+            >
+              Ver
+            </button>
+          </div>
         </div>
+
+        <ul id="password-rules" class="password-rules" aria-label="Requisitos de contraseña" hidden>
+          <li id="rule-length" class="rule-item">Mínimo 8 caracteres</li>
+          <li id="rule-upper" class="rule-item">Una mayúscula (A–Z)</li>
+          <li id="rule-lower" class="rule-item">Una minúscula (a–z)</li>
+          <li id="rule-digit" class="rule-item">Un número (0–9)</li>
+        </ul>
 
         <div id="auth-error" class="alert alert-error" role="alert" hidden></div>
 
@@ -314,7 +424,7 @@
           <h2 id="edit-dialog-title" class="modal-title">Editar enlace</h2>
           <p id="edit-dialog-code" class="modal-subtitle mono"></p>
         </div>
-        <button type="button" class="btn-icon" data-close-dialog="edit-dialog" aria-label="Cerrar">
+        <button type="button" class="btn-icon" data-close-dialog="edit-dialog" aria-label="Cerrar diálogo de edición">
           ✕
         </button>
       </div>
@@ -339,6 +449,11 @@
         <div class="field">
           <label for="edit-expires-input">Fecha de expiración <span class="hint">(hora local)</span></label>
           <input id="edit-expires-input" name="expires_at" type="datetime-local">
+          <div class="preset-row" role="group" aria-label="Atajos de expiración al editar">
+            <button type="button" class="preset-chip" data-edit-expiry-preset="24">+24 h</button>
+            <button type="button" class="preset-chip" data-edit-expiry-preset="168">+7 d</button>
+            <button type="button" class="preset-chip" data-edit-expiry-preset="720">+30 d</button>
+          </div>
         </div>
 
         <label class="checkbox-row">
@@ -368,7 +483,7 @@
     <div class="modal-panel">
       <div class="modal-header">
         <h2 id="delete-dialog-title" class="modal-title">Eliminar enlace</h2>
-        <button type="button" class="btn-icon" data-close-dialog="delete-dialog" aria-label="Cerrar">
+        <button type="button" class="btn-icon" data-close-dialog="delete-dialog" aria-label="Cerrar diálogo de eliminación">
           ✕
         </button>
       </div>
@@ -383,7 +498,7 @@
         <div id="delete-error" class="alert alert-error" role="alert" hidden></div>
       </div>
 
-      <div class="modal-footer">
+      <div class="modal-footer modal-footer-padded">
         <button type="button" class="btn btn-ghost" data-close-dialog="delete-dialog">
           Cancelar
         </button>
@@ -403,13 +518,13 @@
         </div>
         <div class="stats-header-controls">
           <div class="segmented" role="group" aria-label="Ventana de tiempo">
-            <button type="button" class="seg-btn is-active" data-stats-days="7">7 días</button>
-            <button type="button" class="seg-btn" data-stats-days="30">30 días</button>
+            <button type="button" class="seg-btn is-active" data-stats-days="7" aria-pressed="true">7 días</button>
+            <button type="button" class="seg-btn" data-stats-days="30" aria-pressed="false">30 días</button>
           </div>
           <button type="button" id="refresh-stats-btn" class="btn btn-secondary btn-sm">
             Refrescar
           </button>
-          <button type="button" class="btn-icon" data-close-dialog="stats-dialog" aria-label="Cerrar">
+          <button type="button" class="btn-icon" data-close-dialog="stats-dialog" aria-label="Cerrar diálogo de analíticas">
             ✕
           </button>
         </div>
@@ -418,48 +533,53 @@
       <div class="modal-body stats-body">
         <div id="stats-error" class="alert alert-error" role="alert" hidden></div>
 
-        <div class="kpi-grid">
-          <div class="kpi-card">
+        <div class="kpi-strip">
+          <div class="kpi-cell">
             <span class="kpi-label">Clics totales</span>
-            <strong id="kpi-total-clicks" class="kpi-value mono">0</strong>
+            <strong id="kpi-total-clicks" class="kpi-value mono">—</strong>
           </div>
-          <div class="kpi-card">
+          <div class="kpi-cell">
             <span class="kpi-label">Clics en ventana</span>
-            <strong id="kpi-window-clicks" class="kpi-value mono">0</strong>
+            <strong id="kpi-window-clicks" class="kpi-value mono">—</strong>
           </div>
-          <div class="kpi-card">
+          <div class="kpi-cell">
             <span class="kpi-label">Navegador principal</span>
             <strong id="kpi-top-browser" class="kpi-value">—</strong>
           </div>
-          <div class="kpi-card">
+          <div class="kpi-cell">
             <span class="kpi-label">Origen principal</span>
             <strong id="kpi-top-referer" class="kpi-value">—</strong>
           </div>
         </div>
 
-        <section class="chart-card" aria-label="Serie diaria de clics">
-          <div class="chart-card-header">
+        <section class="chart-section" aria-label="Serie diaria de clics">
+          <div class="chart-section-header">
             <h3 class="chart-title">Clics diarios (UTC)</h3>
             <span id="stats-period-label" class="hint mono">Últimos 7 días</span>
           </div>
           <div id="stats-daily-chart" class="daily-chart-wrap"></div>
         </section>
 
+        <div class="breakdown-header-row">
+          <h3 class="section-micro-title">Distribución histórica (Top 5)</h3>
+          <span class="hint">Calculado sobre el total acumulado del enlace.</span>
+        </div>
+
         <div class="breakdown-grid">
-          <section class="chart-card">
-            <h3 class="chart-title">Top Navegadores</h3>
+          <section class="chart-section">
+            <h4 class="chart-title">Top Navegadores</h4>
             <div id="stats-browsers" class="breakdown-list"></div>
           </section>
-          <section class="chart-card">
-            <h3 class="chart-title">Top Sistemas Operativos</h3>
+          <section class="chart-section">
+            <h4 class="chart-title">Top Sistemas Operativos</h4>
             <div id="stats-os" class="breakdown-list"></div>
           </section>
-          <section class="chart-card">
-            <h3 class="chart-title">Top Dispositivos</h3>
+          <section class="chart-section">
+            <h4 class="chart-title">Top Dispositivos</h4>
             <div id="stats-devices" class="breakdown-list"></div>
           </section>
-          <section class="chart-card">
-            <h3 class="chart-title">Top Referers</h3>
+          <section class="chart-section">
+            <h4 class="chart-title">Top Referers</h4>
             <div id="stats-referers" class="breakdown-list"></div>
           </section>
         </div>
@@ -467,6 +587,6 @@
     </div>
   </dialog>
 
-  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
 </body>
 </html>

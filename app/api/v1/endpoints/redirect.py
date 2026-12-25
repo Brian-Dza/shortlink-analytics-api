@@ -3,7 +3,7 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
 from fastapi.responses import RedirectResponse
 
-from app.api.deps import get_app_settings, get_link_service
+from app.api.deps import enforce_redirect_rate_limit, get_app_settings, get_link_service
 from app.core.config import Settings
 from app.services.analytics_service import extract_click_metadata, record_click_background
 from app.services.link_service import LinkService
@@ -14,6 +14,7 @@ router = APIRouter(tags=["Redirect"])
 @router.get(
     "/{short_code}",
     status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    dependencies=[Depends(enforce_redirect_rate_limit)],
     summary="Resolve short link and redirect with HTTP 307",
 )
 async def redirect_short_link(
@@ -38,5 +39,9 @@ async def redirect_short_link(
     return RedirectResponse(
         url=resolved.original_url,
         status_code=status.HTTP_307_TEMPORARY_REDIRECT,
-        headers={"Cache-Control": "no-store"},
+        headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "X-Robots-Tag": "noindex, nofollow",
+        },
     )

@@ -1,5 +1,25 @@
-const TOKEN_STORAGE_KEY = "shortlink_auth_token";
-const EMAIL_STORAGE_KEY = "shortlink_auth_email";
+const LEGACY_STORAGE_KEYS = ["shortlink_auth_token", "shortlink_auth_email"];
+const CSRF_COOKIE_NAME = "sl_csrf_token";
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function readCookie(name) {
+  if (!document.cookie) {
+    return null;
+  }
+  const prefix = `${name}=`;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      try {
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      } catch (_err) {
+        return trimmed.slice(prefix.length);
+      }
+    }
+  }
+  return null;
+}
 
 export class ApiError extends Error {
   constructor({ status, code, message, details = null, retryAfter = null }) {
@@ -15,65 +35,54 @@ export class ApiError extends Error {
 export class ApiClient {
   constructor({ onUnauthorized = null } = {}) {
     this.onUnauthorized = onUnauthorized;
-    this.token = null;
-    this.email = null;
-    this.restoreSession();
+    this.user = null;
+    this.purgeLegacyStorage();
   }
 
-  restoreSession() {
+  purgeLegacyStorage() {
     try {
-      const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
-      const savedEmail = localStorage.getItem(EMAIL_STORAGE_KEY);
-      if (savedToken && savedEmail) {
-        this.token = savedToken;
-        this.email = savedEmail;
+      for (const key of LEGACY_STORAGE_KEYS) {
+        window.localStorage.removeItem(key);
       }
     } catch (_err) {
-      this.token = null;
-      this.email = null;
+      // Ignore storage access errors in restricted browsing modes.
     }
   }
 
-  setSession(token, email) {
-    this.token = token;
-    this.email = email;
-    try {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
-      localStorage.setItem(EMAIL_STORAGE_KEY, email);
-    } catch (_err) {
-      // Ignore storage quota or private-mode restrictions.
-    }
-  }
-
-  clearSession() {
-    this.token = null;
-    this.email = null;
-    try {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-      localStorage.removeItem(EMAIL_STORAGE_KEY);
-    } catch (_err) {
-      // Ignore storage errors.
-    }
+  get email() {
+    return this.user?.email || "";
   }
 
   isAuthenticated() {
-    return Boolean(this.token);
+    return Boolean(this.user && this.user.id);
   }
 
-  async request(path, { method = "GET", body = undefined, auth = false } = {}) {
-    const headers = {};
+  async request(
+    path,
+    {
+      method = "GET",
+      body = undefined,
+      extraHeaders = {},
+      notifyUnauthorized = true,
+    } = {},
+  ) {
+    const upperMethod = method.toUpperCase();
+    const headers = { ...extraHeaders };
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
-    const sendingToken = auth && Boolean(this.token);
-    if (sendingToken) {
-      headers.Authorization = `Bearer ${this.token}`;
+    if (MUTATING_METHODS.has(upperMethod)) {
+      const csrfToken = readCookie(CSRF_COOKIE_NAME);
+      if (csrfToken) {
+        headers["X-CSRF-Token"] = csrfToken;
+      }
     }
 
     const response = await fetch(path, {
-      method,
+      method: upperMethod,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: "same-origin",
       cache: "no-store",
     });
 
@@ -93,8 +102,8 @@ export class ApiClient {
       const retryAfter = retryHeader ? Number.parseInt(retryHeader, 10) : null;
       const errObj = payload && payload.error ? payload.error : null;
 
-      if (response.status === 401 && sendingToken) {
-        this.clearSession();
+      if (response.status === 401 && notifyUnauthorized && this.isAuthenticated()) {
+        this.user = null;
         if (typeof this.onUnauthorized === "function") {
           this.onUnauthorized();
         }
@@ -113,43 +122,88 @@ export class ApiClient {
   }
 
   async getHealth() {
-    const response = await fetch("/health", { cache: "no-store" });
+    const startedAt = performance.now();
+    const response = await fetch("/health", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+
     let payload = null;
     try {
       payload = await response.json();
     } catch (_err) {
       payload = null;
     }
+
     return {
       ok: response.ok,
       status: response.status,
+      latencyMs,
       data: payload,
     };
+  }
+
+  async checkSession() {
+    if (!readCookie(CSRF_COOKIE_NAME)) {
+      this.user = null;
+      return null;
+    }
+    try {
+      const profile = await this.request("/api/v1/auth/me", {
+        method: "GET",
+        notifyUnauthorized: false,
+      });
+      this.user = profile;
+      return profile;
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        this.user = null;
+        return null;
+      }
+      this.user = null;
+      return null;
+    }
   }
 
   async register(email, password) {
     return this.request("/api/v1/auth/register", {
       method: "POST",
       body: { email, password },
-      auth: false,
+      notifyUnauthorized: false,
     });
   }
 
   async login(email, password) {
-    const data = await this.request("/api/v1/auth/login", {
+    await this.request("/api/v1/auth/login", {
       method: "POST",
       body: { email, password },
-      auth: false,
+      extraHeaders: { "X-Auth-Mode": "cookie" },
+      notifyUnauthorized: false,
     });
-    this.setSession(data.access_token, email.trim().toLowerCase());
-    return data;
+    const profile = await this.request("/api/v1/auth/me", {
+      method: "GET",
+      notifyUnauthorized: false,
+    });
+    this.user = profile;
+    return profile;
+  }
+
+  async logout() {
+    try {
+      await this.request("/api/v1/auth/logout", {
+        method: "POST",
+        notifyUnauthorized: false,
+      });
+    } finally {
+      this.user = null;
+    }
   }
 
   async createLink(payload) {
     return this.request("/api/v1/links", {
       method: "POST",
       body: payload,
-      auth: true,
     });
   }
 
@@ -163,7 +217,6 @@ export class ApiClient {
     }
     return this.request(`/api/v1/links?${params.toString()}`, {
       method: "GET",
-      auth: true,
     });
   }
 
@@ -171,14 +224,12 @@ export class ApiClient {
     return this.request(`/api/v1/links/${encodeURIComponent(shortCode)}`, {
       method: "PATCH",
       body: payload,
-      auth: true,
     });
   }
 
   async deleteLink(shortCode) {
     return this.request(`/api/v1/links/${encodeURIComponent(shortCode)}`, {
       method: "DELETE",
-      auth: true,
     });
   }
 
@@ -187,7 +238,6 @@ export class ApiClient {
       `/api/v1/links/${encodeURIComponent(shortCode)}/stats?days=${encodeURIComponent(String(days))}`,
       {
         method: "GET",
-        auth: true,
       },
     );
   }

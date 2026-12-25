@@ -1,5 +1,7 @@
 """Business logic service for link creation, validation, and lifecycle management."""
 
+import ipaddress
+import re
 import secrets
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -26,6 +28,17 @@ BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxy
 SHORT_CODE_LENGTH = 7
 MAX_GENERATION_RETRIES = 5
 MAX_URL_LENGTH = 2048
+SHORT_CODE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
+
+_BLOCKED_HOSTNAMES: frozenset[str] = frozenset(
+    {
+        "localhost",
+        "ip6-localhost",
+        "metadata.google.internal",
+    }
+)
+_BLOCKED_HOST_SUFFIXES: tuple[str, ...] = (".localhost", ".local", ".internal", ".home.arpa")
+
 RESERVED_ALIASES: frozenset[str] = frozenset(
     {
         "api",
@@ -35,7 +48,17 @@ RESERVED_ALIASES: frozenset[str] = frozenset(
         "openapi.json",
         "metrics",
         "favicon.ico",
+        "favicon.svg",
         "static",
+        "admin",
+        "login",
+        "logout",
+        "register",
+        "auth",
+        "dashboard",
+        "assets",
+        "robots.txt",
+        "sitemap.xml",
     }
 )
 
@@ -45,6 +68,21 @@ def ensure_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def _is_disallowed_ip_literal(hostname: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(hostname)
+    except ValueError:
+        return False
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
 
 
 class LinkService:
@@ -68,16 +106,16 @@ class LinkService:
         return "".join(secrets.choice(BASE62_ALPHABET) for _ in range(length))
 
     def validate_original_url(self, raw_url: str) -> str:
-        """Validate URL syntax, length, safe HTTP/HTTPS scheme, and loop prevention."""
+        """Validate URL syntax, length, safe scheme, loop prevention, and SSRF protections."""
         cleaned = raw_url.strip()
         if not cleaned or len(cleaned) > MAX_URL_LENGTH:
             raise BadRequestException(
                 "URL length must be between 1 and 2048 characters.",
                 code="INVALID_URL",
             )
-        if any(ch.isspace() for ch in cleaned):
+        if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
             raise BadRequestException(
-                "URL must not contain whitespace.",
+                "URL must not contain whitespace or control characters.",
                 code="INVALID_URL",
             )
 
@@ -92,10 +130,28 @@ class LinkService:
                 "URL must contain a valid hostname.",
                 code="INVALID_URL",
             )
-        if parsed.hostname.lower() == self._settings.base_host:
+        if parsed.username is not None or parsed.password is not None:
+            raise BadRequestException(
+                "URLs with embedded credentials are not allowed.",
+                code="INVALID_URL",
+            )
+
+        normalized_host = parsed.hostname.rstrip(".").lower()
+        normalized_base_host = self._settings.base_host.rstrip(".").lower()
+        if normalized_host == normalized_base_host:
             raise BadRequestException(
                 "Destination URL cannot point to the shortener domain.",
                 code="REDIRECT_LOOP_NOT_ALLOWED",
+            )
+
+        if (
+            normalized_host in _BLOCKED_HOSTNAMES
+            or normalized_host.endswith(_BLOCKED_HOST_SUFFIXES)
+            or _is_disallowed_ip_literal(normalized_host)
+        ):
+            raise BadRequestException(
+                "Destination URLs targeting local or private network hosts are not allowed.",
+                code="PRIVATE_URL_NOT_ALLOWED",
             )
 
         return cleaned
@@ -238,6 +294,12 @@ class LinkService:
 
     async def resolve_short_code(self, short_code: str) -> LinkCachePayload:
         """Resolve short_code via Redis Cache-Aside with graceful PostgreSQL fallback."""
+        if not SHORT_CODE_PATTERN.fullmatch(short_code):
+            raise NotFoundException(
+                "The requested short link does not exist.",
+                code="LINK_NOT_FOUND",
+            )
+
         cached = await cache_get_link(self._redis, short_code)
         if cached is not None:
             if not cached.is_active:
