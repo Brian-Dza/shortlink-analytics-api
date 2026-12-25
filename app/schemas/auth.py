@@ -19,6 +19,20 @@ class RegisterRequest(BaseModel):
         """Normalize email casing and surrounding whitespace."""
         return value.strip().lower()
 
+    @field_validator("password", mode="after")
+    @classmethod
+    def validate_password_strength(cls, value: str) -> str:
+        """Require uppercase, lowercase, and numeric characters in registered passwords."""
+        has_upper = any(ch.isupper() for ch in value)
+        has_lower = any(ch.islower() for ch in value)
+        has_digit = any(ch.isdigit() for ch in value)
+        if not (has_upper and has_lower and has_digit):
+            raise ValueError(
+                "Password must contain at least one uppercase letter, "
+                "one lowercase letter, and one digit."
+            )
+        return value
+
 
 class LoginRequest(BaseModel):
     """Input payload for authenticating with email and password."""

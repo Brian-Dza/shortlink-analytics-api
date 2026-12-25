@@ -20,6 +20,7 @@ _HTTP_STATUS_CODES: dict[int, str] = {
     status.HTTP_405_METHOD_NOT_ALLOWED: "METHOD_NOT_ALLOWED",
     status.HTTP_409_CONFLICT: "RESOURCE_CONFLICT",
     status.HTTP_410_GONE: "RESOURCE_GONE",
+    getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413): "PAYLOAD_TOO_LARGE",
     status.HTTP_429_TOO_MANY_REQUESTS: "RATE_LIMIT_EXCEEDED",
     status.HTTP_503_SERVICE_UNAVAILABLE: "SERVICE_UNAVAILABLE",
 }
@@ -101,6 +102,21 @@ class GoneException(AppException):
 
     def __init__(self, message: str, code: str = "RESOURCE_GONE") -> None:
         super().__init__(status_code=status.HTTP_410_GONE, code=code, message=message)
+
+
+class PayloadTooLargeException(AppException):
+    """Raised when an HTTP request body exceeds the configured byte limit."""
+
+    def __init__(
+        self,
+        message: str = "Request body exceeds maximum allowed size.",
+        code: str = "PAYLOAD_TOO_LARGE",
+    ) -> None:
+        super().__init__(
+            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
+            code=code,
+            message=message,
+        )
 
 
 class RateLimitExceededException(AppException):

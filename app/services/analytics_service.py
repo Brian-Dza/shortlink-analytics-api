@@ -27,11 +27,12 @@ logger = logging.getLogger(__name__)
 
 
 def parse_user_agent(user_agent_header: str | None) -> tuple[str, str, str]:
-    """Parse a User-Agent string into (browser, os, device_type)."""
+    """Parse a bounded User-Agent string into (browser, os, device_type)."""
     if not user_agent_header or not user_agent_header.strip():
         return ("Unknown", "Unknown", "Other")
 
-    ua = parse_ua(user_agent_header)
+    # Truncate before regex parsing to prevent ReDoS/CPU exhaustion on giant headers.
+    ua = parse_ua(user_agent_header[:512])
     browser = (ua.browser.family or "Unknown")[:50]
     os_name = (ua.os.family or "Unknown")[:50]
 
@@ -50,7 +51,7 @@ def parse_user_agent(user_agent_header: str | None) -> tuple[str, str, str]:
 
 
 def normalize_referer(raw_referer: str | None) -> str | None:
-    """Normalize HTTP Referer header to its lowercase hostname (or sanitized URL)."""
+    """Normalize HTTP Referer header to its lowercase hostname for http/https origins only."""
     if raw_referer is None:
         return None
     cleaned = raw_referer.strip()
@@ -58,9 +59,9 @@ def normalize_referer(raw_referer: str | None) -> str | None:
         return None
 
     parsed = urlparse(cleaned)
-    if parsed.hostname:
-        return parsed.hostname.lower()[:255]
-    return cleaned[:2048]
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+        return None
+    return parsed.hostname.lower()[:255]
 
 
 def extract_click_metadata(request: Request, *, ip_hash_salt: str) -> ClickMetadata:

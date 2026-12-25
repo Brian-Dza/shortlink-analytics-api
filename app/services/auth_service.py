@@ -7,7 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.exceptions import ConflictException, UnauthorizedException
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import (
+    create_access_token,
+    hash_password_async,
+    verify_dummy_password_async,
+    verify_password_async,
+)
 from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
@@ -35,7 +40,7 @@ class AuthService:
                 code="EMAIL_ALREADY_REGISTERED",
             )
 
-        hashed_password = hash_password(payload.password)
+        hashed_password = await hash_password_async(payload.password)
         try:
             user = await self._user_repo.create(
                 email=payload.email,
@@ -53,7 +58,15 @@ class AuthService:
     async def login(self, payload: LoginRequest) -> TokenResponse:
         """Authenticate credentials and issue a signed JWT access token."""
         user = await self._user_repo.get_by_email(payload.email)
-        if user is None or not verify_password(payload.password, user.hashed_password):
+        if user is None:
+            await verify_dummy_password_async(payload.password)
+            raise UnauthorizedException(
+                "Invalid email or password.",
+                code="INVALID_CREDENTIALS",
+            )
+
+        password_ok = await verify_password_async(payload.password, user.hashed_password)
+        if not password_ok:
             raise UnauthorizedException(
                 "Invalid email or password.",
                 code="INVALID_CREDENTIALS",

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.v1.endpoints import health, redirect, ui
@@ -13,7 +14,9 @@ from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.database import create_db_engine, create_session_factory, dispose_db_engine
 from app.core.exceptions import register_exception_handlers
-from app.core.redis import close_redis_client, create_redis_client
+from app.core.middleware import RequestSizeLimitMiddleware, SecurityHeadersMiddleware
+from app.core.rate_limit import InMemoryRateLimiter
+from app.core.redis import InMemoryRevocationStore, close_redis_client, create_redis_client
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -41,6 +44,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         fastapi_app.state.db_engine = db_engine
         fastapi_app.state.session_factory = session_factory
         fastapi_app.state.redis = redis_client
+        fastapi_app.state.fallback_rate_limiter = InMemoryRateLimiter()
+        fastapi_app.state.revoked_jtis = InMemoryRevocationStore()
 
         try:
             yield
@@ -48,14 +53,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await close_redis_client(redis_client)
             await dispose_db_engine(db_engine)
 
+    docs_enabled = resolved_settings.docs_enabled
     fastapi_app = FastAPI(
         title=resolved_settings.app_name,
         version="0.1.0",
-        docs_url="/docs",
-        redoc_url="/redoc",
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
         lifespan=lifespan,
     )
     register_exception_handlers(fastapi_app)
+    fastapi_app.add_middleware(
+        RequestSizeLimitMiddleware,
+        max_body_bytes=resolved_settings.max_request_body_bytes,
+    )
+    fastapi_app.add_middleware(
+        SecurityHeadersMiddleware,
+        settings=resolved_settings,
+    )
+    if resolved_settings.cors_origins_list:
+        fastapi_app.add_middleware(
+            CORSMiddleware,
+            allow_origins=resolved_settings.cors_origins_list,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Auth-Mode"],
+        )
+
     fastapi_app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     fastapi_app.include_router(health.router)
     fastapi_app.include_router(ui.router)

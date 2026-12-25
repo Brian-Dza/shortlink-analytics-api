@@ -44,8 +44,8 @@ export function renderDailyClicksChart(container, clicksByDay, periodDays) {
   }
 
   const width = 640;
-  const height = 180;
-  const pad = { top: 14, right: 12, bottom: 28, left: 34 };
+  const height = 192;
+  const pad = { top: 18, right: 14, bottom: 28, left: 36 };
   const plotWidth = width - pad.left - pad.right;
   const plotHeight = height - pad.top - pad.bottom;
 
@@ -70,7 +70,7 @@ export function renderDailyClicksChart(container, clicksByDay, periodDays) {
       }),
     );
     const label = createSvgElement("text", {
-      x: pad.left - 6,
+      x: pad.left - 8,
       y: y + 3,
       "text-anchor": "end",
       class: "chart-axis-label",
@@ -84,7 +84,7 @@ export function renderDailyClicksChart(container, clicksByDay, periodDays) {
   tooltip.hidden = true;
 
   const slotWidth = plotWidth / series.length;
-  const barWidth = Math.max(4, Math.min(28, slotWidth * 0.62));
+  const barWidth = Math.max(5, Math.min(30, slotWidth * 0.6));
   const labelInterval = series.length > 14 ? 5 : 1;
 
   series.forEach((entry, index) => {
@@ -97,16 +97,18 @@ export function renderDailyClicksChart(container, clicksByDay, periodDays) {
       y: y.toFixed(2),
       width: barWidth.toFixed(2),
       height: Math.max(entry.clicks > 0 ? 3 : 0, barHeight).toFixed(2),
-      rx: 2,
+      rx: 3,
       tabindex: "0",
-      class: "chart-bar",
-      "aria-label": `${entry.date}: ${entry.clicks} clics`,
+      role: "graphics-symbol",
+      class: entry.clicks > 0 ? "chart-bar" : "chart-bar chart-bar-zero",
+      "aria-label": `${entry.date}: ${entry.clicks} ${entry.clicks === 1 ? "clic" : "clics"}`,
     });
 
     const showTip = () => {
       tooltip.textContent = `${entry.date} · ${entry.clicks} ${entry.clicks === 1 ? "clic" : "clics"}`;
-      tooltip.style.left = `${((x + barWidth / 2) / width) * 100}%`;
-      tooltip.style.top = `${Math.max(12, (y / height) * 100 - 4)}%`;
+      const leftPct = Math.min(88, Math.max(12, ((x + barWidth / 2) / width) * 100));
+      tooltip.style.left = `${leftPct}%`;
+      tooltip.style.top = `${Math.max(14, (y / height) * 100 - 4)}%`;
       tooltip.hidden = false;
     };
     const hideTip = () => {

@@ -1,23 +1,33 @@
-"""Tests verifying the FastAPI-served web UI and static assets without route regressions."""
+"""Tests verifying the FastAPI-served Cloud Line web UI and CSP-safe static assets."""
+
+import re
 
 import pytest
 from httpx import AsyncClient
 
 
 async def test_root_serves_dashboard_html(client: AsyncClient) -> None:
-    """GET / returns 200 HTML containing the dashboard entrypoint and ES module."""
+    """GET / returns Cloud Line HTML with no inline scripts and external ES module."""
     response = await client.get("/")
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
+    assert 'data-theme="light"' in response.text
     assert "shortlink-analytics" in response.text
+    assert "/static/js/theme-init.js" in response.text
     assert "/static/js/app.js" in response.text
+
+    script_tags = re.findall(r"<script\b[^>]*>", response.text, flags=re.IGNORECASE)
+    assert script_tags
+    for tag in script_tags:
+        assert "src=" in tag.lower(), f"Inline script violates strict CSP: {tag}"
 
 
 @pytest.mark.parametrize(
     ("asset_path", "expected_prefix"),
     [
         ("/static/css/styles.css", "text/css"),
+        ("/static/js/theme-init.js", "javascript"),
         ("/static/js/app.js", "javascript"),
         ("/static/js/api.js", "javascript"),
         ("/static/js/charts.js", "javascript"),
@@ -30,7 +40,7 @@ async def test_static_assets_are_served(
     asset_path: str,
     expected_prefix: str,
 ) -> None:
-    """Static UI stylesheets, ES modules, and SVG icon return 200 OK."""
+    """Static UI stylesheets, JS modules, and SVG icon return 200 OK."""
     response = await client.get(asset_path)
 
     assert response.status_code == 200
@@ -38,6 +48,10 @@ async def test_static_assets_are_served(
     if asset_path.endswith("styles.css"):
         assert "[hidden]" in response.text
         assert "display: none !important" in response.text
+    if asset_path.endswith("api.js"):
+        assert "localStorage.setItem" not in response.text
+        assert 'credentials: "same-origin"' in response.text
+        assert "X-CSRF-Token" in response.text
 
 
 async def test_ui_does_not_shadow_redirects_or_docs(client: AsyncClient) -> None:
